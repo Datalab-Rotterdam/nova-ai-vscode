@@ -5,6 +5,7 @@ export const NOVA_SIDEBAR_VIEW_ID = 'nova.sidebar';
 
 export const COMMAND_MANAGE = 'nova.manage';
 export const COMMAND_SIGN_IN = 'nova.signIn';
+export const COMMAND_SIGN_IN_API_KEY = 'nova.signInWithApiKey';
 export const COMMAND_SIGN_OUT = 'nova.signOut';
 export const COMMAND_REFRESH_MODELS = 'nova.refreshModels';
 export const COMMAND_OPEN_CHAT = 'nova.openChat';

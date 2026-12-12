@@ -22,6 +22,11 @@
         ? new Date(state.snapshot.accountSummary.validatedAt).toLocaleString()
         : "Not validated yet";
 
+    const signedInAs =
+        state.snapshot.signInMethod === "nova"
+            ? state.snapshot.novaAccount?.email ?? state.snapshot.novaAccount?.name ?? "your Nova account"
+            : undefined;
+
     const healthLabel =
         state.snapshot.connectionHealth === "connected"
             ? "Connected"
@@ -69,7 +74,7 @@
     </header>
 
     <div class={`account-status ${state.snapshot.connectionHealth}`}>
-        <span>{healthLabel}</span>
+        <span>{signedInAs ? `${healthLabel} as ${signedInAs}` : healthLabel}</span>
         <span>{validatedAt}</span>
     </div>
 
