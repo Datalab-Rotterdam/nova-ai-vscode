@@ -29,6 +29,8 @@
     "onView:nova.sidebar",
     "onCommand:nova.manage",
     "onCommand:nova.signIn",
+    "onCommand:nova.signInWithApiKey",
+    "onUri",
     "onCommand:nova.signOut",
     "onCommand:nova.refreshModels",
     "onCommand:nova.openChat",
@@ -50,7 +52,12 @@
       },
       {
         "command": "nova.signIn",
-        "title": "Nova AI: Sign In",
+        "title": "Nova AI: Sign In with Nova",
+        "category": "Nova AI"
+      },
+      {
+        "command": "nova.signInWithApiKey",
+        "title": "Nova AI: Sign In with an API Key",
         "category": "Nova AI"
       },
       {
