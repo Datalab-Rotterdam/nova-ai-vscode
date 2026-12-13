@@ -5,7 +5,6 @@ import {
     COMMAND_OPEN_SETTINGS,
     COMMAND_REFRESH_MODELS,
     COMMAND_SIGN_IN,
-    COMMAND_SIGN_IN_API_KEY,
     COMMAND_SIGN_OUT,
     NOVA_SIDEBAR_VIEW_ID,
     NOVA_VENDOR,
@@ -14,8 +13,6 @@ import {
 import {Diagnostics} from './core/diagnostics';
 import {ModelProvider} from './model/modelProvider';
 import {SessionService} from './services/SessionService';
-import {NovaAccount} from './services/NovaAccount';
-import {SignInLinks, signInWithNova} from './services/signIn';
 import {toUserMessage} from './core/errors';
 import type {LanguageModelInfo} from './core/types';
 import {StatusBar} from './status/StatusBar';
@@ -23,10 +20,7 @@ import {ViewProvider} from './views';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     const diagnostics = new Diagnostics();
-    // Every window shares the global storage, so windows renew the Nova sign-in one at a time.
-    const account = new NovaAccount({secrets: context.secrets, lockDir: context.globalStorageUri.fsPath});
-    const sessionService = new SessionService(context, diagnostics, account);
-    const signInLinks = new SignInLinks();
+    const sessionService = new SessionService(context, diagnostics);
     const statusBar = new StatusBar();
     const modelProvider = new ModelProvider(sessionService, diagnostics, statusBar);
     const sidebarProvider = new ViewProvider(context.extensionUri, sessionService, modelProvider, diagnostics);
@@ -37,34 +31,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         sessionService.onDidChangeSession(() => void refreshStatusBar(sessionService, modelProvider, statusBar)),
         vscode.lm.registerLanguageModelChatProvider(NOVA_VENDOR, modelProvider),
         vscode.window.registerWebviewViewProvider(NOVA_SIDEBAR_VIEW_ID, sidebarProvider),
-        vscode.window.registerUriHandler(signInLinks),
         vscode.commands.registerCommand(COMMAND_MANAGE, async () => {
             await focusSidebar(sidebarProvider);
         }),
-        // Signing in with the Nova account; the sidebar's key form passes a key instead.
         vscode.commands.registerCommand(COMMAND_SIGN_IN, async (prefilledApiKey?: string) => {
-            if (typeof prefilledApiKey === 'string') {
-                await vscode.commands.executeCommand(COMMAND_SIGN_IN_API_KEY, prefilledApiKey);
-                return;
-            }
-
-            try {
-                await signInWithNova(account, signInLinks);
-            } catch (error) {
-                if (error instanceof vscode.CancellationError) return;
-                diagnostics.error('Nova sign-in failed.', error);
-                void vscode.window.showErrorMessage(toUserMessage(error));
-                return;
-            }
-
-            const snapshot = await sessionService.completeNovaSignIn();
-            await modelProvider.refreshModels().catch((error: unknown) => diagnostics.error('Nova model refresh failed.', error));
-            await sidebarProvider.refresh();
-            await refreshStatusBar(sessionService, modelProvider, statusBar);
-            const who = snapshot.novaAccount?.email ?? snapshot.novaAccount?.name;
-            void vscode.window.showInformationMessage(who ? `Signed in to Nova AI as ${who}.` : 'Signed in to Nova AI.');
-        }),
-        vscode.commands.registerCommand(COMMAND_SIGN_IN_API_KEY, async (prefilledApiKey?: string) => {
             const apiKey = (typeof prefilledApiKey === 'string' ? prefilledApiKey : await vscode.window.showInputBox({
                 ignoreFocusOut: true,
                 password: true,
@@ -76,7 +46,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             }
 
             try {
-                await account.signOut();
                 await sessionService.signIn(apiKey);
                 await modelProvider.refreshModels();
                 await sidebarProvider.refresh();

@@ -40,6 +40,6 @@
     {:else if currentView === 'apiKey'}
         <ApiKeyView {state} {theme} {vscode} onBack={() => currentView = 'welcome'}/>
     {:else}
-        <WelcomeView {state} {theme} {vscode} onUseApiKey={() => currentView = 'apiKey'}/>
+        <WelcomeView {state} {theme} onGetStarted={() => currentView = 'apiKey'}/>
     {/if}
 </div>
