@@ -2,12 +2,12 @@
 
 Use Nova AI models directly in the Visual Studio Code Chat experience.
 
-Nova AI connects VS Code to the Nova model catalog with your Nova account and lets you use the Nova chat models your organization allows from the editor.
+Nova AI connects VS Code to the Nova model catalog, stores your API key in VS Code Secret Storage, and lets you use available Nova chat models from the editor.
 
 ## Requirements
 
 - Visual Studio Code with Chat support.
-- A Nova account in an organization that allows Nova AI in VS Code. (An API key also works.)
+- A Nova AI API key.
 
 Need access or setup details? See the [Nova AI documentation](https://docs.datalabrotterdam.nl/services/nova-ai).
 
@@ -15,10 +15,9 @@ Need access or setup details? See the [Nova AI documentation](https://docs.datal
 
 1. Install the **Nova AI** extension.
 2. Open the Nova AI view from the Activity Bar.
-3. Select **Sign in with Nova** and sign in in your browser. VS Code on the desktop picks up the sign-in by itself; in VS Code for the Web, confirm the code it shows on Nova's page.
-4. Open VS Code Chat and choose a Nova model.
-
-To use an API key instead, choose **Use an API key instead** or run `Nova AI: Sign In with an API Key`.
+3. Select **Get Started**.
+4. Enter your Nova AI API key.
+5. Open VS Code Chat and choose a Nova model.
 
 After connecting, Nova AI will confirm that the extension is ready.
 
@@ -29,13 +28,12 @@ Open the Nova AI sidebar to manage your connection and models:
 - **Open Chat** opens the VS Code Chat view.
 - **Refresh Models** reloads the available Nova model list.
 - **Settings** opens the Nova AI extension settings.
-- **Sign Out** ends the Nova sign-in (or removes the stored API key).
+- **Sign Out** removes the stored API key from VS Code Secret Storage.
 
 You can also use these commands from the Command Palette:
 
 - `Nova AI: Manage Account`
-- `Nova AI: Sign In with Nova`
-- `Nova AI: Sign In with an API Key`
+- `Nova AI: Sign In`
 - `Nova AI: Sign Out`
 - `Nova AI: Refresh Models`
 - `Nova AI: Open Chat`
@@ -48,7 +46,7 @@ You can also use these commands from the Command Palette:
 
 ## Privacy and Security
 
-Your Nova sign-in (a refresh token and a short-lived access token) or API key is stored using VS Code Secret Storage. It is not written to workspace files or extension settings. Signing out ends the sign-in at Nova too.
+Your API key is stored using VS Code Secret Storage. It is not written to workspace files or extension settings.
 
 AI can make mistakes. Review important output before relying on it.
 

@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 import {NovaAI} from '@datalabrotterdam/nova-sdk';
 import {
     SECRET_API_KEY,
@@ -12,31 +10,22 @@ import {
 } from '../core/constants';
 import {Diagnostics} from '../core/diagnostics';
 import {toUserMessage} from '../core/errors';
-import {NovaAccount, SignInEndedError} from './NovaAccount';
 import type {ConnectionHealth, AccountSummary, SessionSnapshot, ToolCallingSupport} from '../core/types';
 
 export class SessionService {
     private readonly didChangeSessionEmitter = new vscode.EventEmitter<void>();
     public readonly onDidChangeSession = this.didChangeSessionEmitter.event;
 
-    public readonly account: NovaAccount;
-
     public constructor(
         private readonly context: Pick<vscode.ExtensionContext, 'secrets' | 'globalState'>,
-        private readonly diagnostics: Diagnostics,
-        account?: NovaAccount
+        private readonly diagnostics: Diagnostics
     ) {
-        this.account = account ?? new NovaAccount({secrets: context.secrets, lockDir: join(tmpdir(), 'nova-ai-vscode')});
+
     }
 
     public async getSnapshot(): Promise<SessionSnapshot> {
-        const account = await this.account.read();
-        const apiKey = await this.getApiKey();
         return {
-            // Signed in either way; the sidebar only asks whether to show the main view.
-            hasApiKey: Boolean(account || apiKey),
-            signInMethod: account ? 'nova' : apiKey ? 'apiKey' : undefined,
-            ...(account ? {novaAccount: {email: account.email, name: account.name}} : {}),
+            hasApiKey: Boolean(await this.getApiKey()),
             accountSummary: this.context.globalState.get<AccountSummary>(STATE_ACCOUNT_SUMMARY),
             connectionHealth: this.context.globalState.get<ConnectionHealth>(STATE_CONNECTION_HEALTH, 'signedOut'),
             lastError: this.context.globalState.get<string | undefined>(STATE_LAST_ERROR),
@@ -50,24 +39,12 @@ export class SessionService {
     }
 
     public async isSignedIn(): Promise<boolean> {
-        return Boolean((await this.account.read()) || (await this.getApiKey()));
+        return Boolean(await this.getApiKey());
     }
 
-    /** A Nova account sign-in wins over a stored key; its fetch sends a current token on each request. */
     public async createClient(): Promise<NovaAI | undefined> {
-        if (await this.account.read()) return new NovaAI({apiKey: 'nova-account', fetch: this.account.fetch});
         const apiKey = await this.getApiKey();
         return apiKey ? new NovaAI({apiKey}) : undefined;
-    }
-
-    /**
-     * After the account module stored a new Nova sign-in: it replaces a stored key, and the
-     * account summary says what the organization allows. Nova being slow does not undo the sign-in.
-     */
-    public async completeNovaSignIn(): Promise<SessionSnapshot> {
-        await this.context.secrets.delete(SECRET_API_KEY);
-        await this.context.globalState.update(STATE_TOOL_CALLING_SUPPORT, 'unknown');
-        return this.validateExistingSession();
     }
 
     public async signIn(apiKey: string): Promise<SessionSnapshot> {
@@ -100,13 +77,6 @@ export class SessionService {
             await this.context.globalState.update(STATE_CONNECTION_HEALTH, 'connected');
             await this.context.globalState.update(STATE_LAST_ERROR, undefined);
         } catch (error) {
-            if (error instanceof SignInEndedError) {
-                // Signed out elsewhere, removed from the organization, or VS Code switched off for them.
-                await this.signOut();
-                await this.context.globalState.update(STATE_LAST_ERROR, error.message);
-                this.didChangeSessionEmitter.fire();
-                return this.getSnapshot();
-            }
             this.diagnostics.error('Nova session validation failed.', error);
             await this.context.globalState.update(STATE_CONNECTION_HEALTH, 'degraded');
             await this.context.globalState.update(STATE_LAST_ERROR, toUserMessage(error));
@@ -117,7 +87,6 @@ export class SessionService {
     }
 
     public async signOut(): Promise<void> {
-        await this.account.signOut();
         await this.context.secrets.delete(SECRET_API_KEY);
         await this.context.globalState.update(STATE_ACCOUNT_SUMMARY, undefined);
         await this.context.globalState.update(STATE_CONNECTION_HEALTH, 'signedOut');

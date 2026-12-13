@@ -1,15 +1,9 @@
 <script lang="ts">
-  import { COMMAND_SIGN_IN } from '../../../src/core/constants';
-  import type { SidebarRenderState, ThemeMode, VsCodeApi } from '../types';
+  import type { SidebarRenderState, ThemeMode } from '../types';
 
   export let state: SidebarRenderState;
   export let theme: ThemeMode;
-  export let vscode: VsCodeApi | undefined;
-  export let onUseApiKey: () => void;
-
-  function signIn() {
-    vscode?.postMessage({ command: COMMAND_SIGN_IN });
-  }
+  export let onGetStarted: () => void;
 
   const datalabLogoUri = 'https://git.datalabrotterdam.nl/websites/resources/-/raw/main/logos/datalab_logo_light.svg?ref_type=heads';
 </script>
@@ -27,17 +21,10 @@
 
   <div class="welcome-copy">
     <p class="welcome-title">Bring Nova AI into VS Code.</p>
-    <p>Sign in with your Nova account and use Nova AI from the native chat surface. Your organization decides which models you can use.</p>
+    <p>Connect your API key and use Nova AI from the native chat surface.</p>
   </div>
 
-  {#if state.snapshot.lastError}
-    <p class="error">{state.snapshot.lastError}</p>
-  {/if}
-
-  <div class="actions">
-    <button class="get-started" onclick={signIn}>Sign in with Nova</button>
-    <button class="use-key" onclick={onUseApiKey}>Use an API key instead</button>
-  </div>
+  <button class="get-started" onclick={onGetStarted}>Get Started</button>
 
   <footer class="datalab-footer" aria-label="Datalab Rotterdam">
     <img src={datalabLogoUri} alt="Datalab Rotterdam" />
@@ -48,7 +35,7 @@
   .signed-out {
     min-height: 100vh;
     display: grid;
-    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
     align-content: start;
     gap: 18px;
     padding: 14px 12px 16px;
@@ -141,23 +128,6 @@
     color: var(--muted);
     font-size: 13px;
     line-height: 1.45;
-  }
-
-  .actions {
-    display: grid;
-    gap: 8px;
-  }
-
-  .error {
-    color: var(--danger);
-  }
-
-  .use-key {
-    min-height: 34px;
-    padding: 8px 12px;
-    border-color: var(--border);
-    background: transparent;
-    color: var(--fg);
   }
 
   .get-started {
