@@ -11,7 +11,10 @@ export interface AccountSummary {
 }
 
 export interface SessionSnapshot {
+  /** Signed in, with a Nova account or an API key. */
   hasApiKey: boolean;
+  signInMethod?: 'nova' | 'apiKey';
+  novaAccount?: { email?: string; name?: string };
   connectionHealth: ConnectionHealth;
   lastError?: string;
   accountSummary?: AccountSummary;
