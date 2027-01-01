@@ -60,6 +60,8 @@ import { runIdOf, setRunId, visibleChatItems } from './steps';
 import { classifyLink, confirmAndOpenExternal } from './links';
 import { toCsv, toXlsx } from './tableExport';
 import { chatToMarkdown, exportFileName } from './chatExport';
+import { AcpAgentService, type AcpAgentEvents } from '../acp/AcpAgentService';
+import type { RequestPermissionOutcome, RequestPermissionRequest } from '@agentclientprotocol/sdk';
 import { ensureDir } from '../storage/NovaHome';
 import { confirmAndDeleteChats, type ChatHistory } from './chatSearch';
 import { classifyFile } from './drop';
@@ -210,6 +212,8 @@ export class ChatController implements vscode.Disposable, ChatHistory {
      */
     private readonly codingAgents = new Map<string, { state: SubagentState; sessionId: string }>();
     private disposed = false;
+    /** The ACP engine (nova.agent.engine = "acp"), created lazily on first use. */
+    private acpService?: AcpAgentService;
     /** The spawn_agents call being run, so the agents it starts can be tied to its card. */
     private spawnCallId = '';
     private readonly edits = new Map<string, PendingEdit>();
@@ -1189,6 +1193,12 @@ export class ChatController implements vscode.Disposable, ChatHistory {
         this.activeAssistants = [];
 
         try {
+            // Experimental engine: the agent package over ACP runs the whole turn
+            // (loop, tools, approvals) in its own process; the panel only renders.
+            if (AcpAgentService.engineEnabled()) {
+                await this.runAcpTurn(prompt, runUser.id, running.token);
+                return;
+            }
             const effort = this.currentEffort();
             const loopRequest: AgentLoopRequest = {
                 model,
@@ -1820,6 +1830,114 @@ export class ChatController implements vscode.Disposable, ChatHistory {
             },
             run: (id, task, token) => this.runSubagent(id, task, token, agent)
         };
+    }
+
+    /**
+     * One turn on the ACP engine: the agent process answers, the panel streams
+     * its message and thought chunks and renders its tool calls like a builtin
+     * run's tools (without executing them — the agent already did).
+     */
+    private async runAcpTurn(prompt: string, runId: string, token: vscode.CancellationToken): Promise<void> {
+        const service = this.ensureAcpService();
+        let assistantId = '';
+        let thinkingId = '';
+        const toolItems = new Map<string, ToolItem>();
+
+        const events: AcpAgentEvents = {
+            message: (text) => this.appendAcpText('assistant', runId, (id) => { assistantId = id; }, () => assistantId, text),
+            thought: (text) => this.appendAcpText('thinking', runId, (id) => { thinkingId = id; }, () => thinkingId, text),
+            toolCall: (call) => {
+                let item: ToolItem | undefined = toolItems.get(call.toolCallId);
+                const title = call.title ?? call.toolCallId;
+                if (!item) {
+                    item = {
+                        kind: 'tool',
+                        id: randomUUID(),
+                        callId: call.toolCallId,
+                        name: title,
+                        title,
+                        input: JSON.stringify(call.rawInput ?? {}, null, 2),
+                        status: 'running',
+                        runId
+                    };
+                    toolItems.set(call.toolCallId, item);
+                    this.addItem(item);
+                }
+                const updated: ToolItem = item;
+                const statusMap: Record<string, ToolItem['status']> = {
+                    pending: 'running',
+                    in_progress: 'running',
+                    completed: 'done',
+                    failed: 'error'
+                };
+                const status = statusMap[call.status ?? 'in_progress'] ?? 'running';
+                if (updated.status !== status) {
+                    updated.status = status;
+                    this.post({ type: 'chat/itemUpdated', item: { ...updated } });
+                }
+            },
+            plan: (entries) => {
+                this.session.todos = entries.map((entry) => ({
+                    content: entry.content,
+                    status: entry.status === 'completed' ? 'completed' : entry.status === 'in_progress' ? 'in_progress' : 'pending'
+                }));
+                this.post({ type: 'chat/todos', todos: this.session.todos });
+            }
+        };
+
+        const permission = async (request: RequestPermissionRequest): Promise<RequestPermissionOutcome> => {
+            const options = request.options.filter((option) => option.kind === 'allow_once' || option.kind === 'reject_once');
+            const picked = await vscode.window.showQuickPick(options.map((option) => option.name), { placeHolder: `Allow "${request.toolCall.title}"?` });
+            const chosen = options.find((option) => option.name === picked);
+            return chosen ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' };
+        };
+
+        try {
+            await service.runTurn(
+                workspaceFolders()[0]?.uri.fsPath ?? process.cwd(),
+                prompt,
+                { events, permission },
+                token
+            );
+        } catch (error) {
+            if (!token.isCancellationRequested) {
+                this.diagnostics.error('Nova ACP turn failed.', error);
+                this.addItem({ kind: 'notice', id: randomUUID(), tone: 'error', text: error instanceof Error ? error.message : String(error) });
+            }
+        }
+        this.sealThinking(this.activeThinking);
+        this.activeThinking = undefined;
+    }
+
+    /** Streams text into one assistant or thinking item, creating it on first delta. */
+    private appendAcpText(
+        kind: 'assistant' | 'thinking',
+        runId: string,
+        assign: (id: string) => void,
+        currentId: () => string,
+        delta: string
+    ): void {
+        const existing = this.session.items.find((candidate): candidate is Extract<ChatItem, { kind: 'assistant' | 'thinking' }> =>
+            candidate.kind === kind && candidate.id === currentId());
+        if (existing) {
+            existing.text += delta;
+            this.post({ type: 'chat/textDelta', itemId: existing.id, delta });
+            return;
+        }
+        const id = randomUUID();
+        assign(id);
+        this.addItem({ kind, id, text: delta, startedAt: Date.now(), runId } as Extract<ChatItem, { kind: 'assistant' | 'thinking' }>);
+    }
+
+    private ensureAcpService(): AcpAgentService {
+        this.acpService ??= new AcpAgentService(
+            // The agent gets the key at each start from the same secret storage the SDK uses;
+            // wiring it through here is part of the follow-up when the engine goes live.
+            { getApiKey: async () => undefined },
+            this.diagnostics
+        );
+        this.disposables.push(this.acpService);
+        return this.acpService;
     }
 
     /** Runs a research agent, or with `worktree` a coding agent rooted in its own worktree. */
