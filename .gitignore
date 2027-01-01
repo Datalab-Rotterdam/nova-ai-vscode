@@ -15,3 +15,7 @@ inspiration
 # Python caches the bundled skill scripts leave behind
 __pycache__/
 *.pyc
+
+
+# Companion repos cloned for co-development (see docs/)
+/ext/
