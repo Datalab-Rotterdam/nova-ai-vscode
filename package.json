@@ -651,6 +651,20 @@
         "title": "Chat › Agent",
         "order": 2,
         "properties": {
+          "nova.agent.engine": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "acp"
+            ],
+            "default": "builtin",
+            "enumDescriptions": [
+              "Nova's built-in agent loop inside the extension.",
+              "Run the @datalabrotterdam/nova-ai-agent package over the Agent Client Protocol (experimental)."
+            ],
+            "markdownDescription": "Which engine runs the Nova chat panel. The ACP engine runs the agent in its own process (the same one the terminal uses), keeping a hung turn from blocking the extension host.",
+            "order": 0
+          },
           "nova.agent.approvalMode": {
             "type": "string",
             "enum": [
@@ -1020,6 +1034,7 @@
     "pretest": "npm run compile"
   },
   "dependencies": {
+    "@datalabrotterdam/nova-ai-agent": "1.2.0",
     "@datalabrotterdam/nova-ai-browser-host": "^1.3.0",
     "@datalabrotterdam/nova-ai-skills": "^1.0.1",
     "@datalabrotterdam/nova-sdk": "1.4.0-k8s.3",
