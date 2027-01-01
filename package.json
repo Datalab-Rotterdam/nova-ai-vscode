@@ -181,6 +181,12 @@
             "default": false,
             "description": "Enable verbose Nova AI diagnostics logging in the output panel."
           },
+          "nova.chat.maxToolRounds": {
+            "type": "number",
+            "default": 6,
+            "minimum": 0,
+            "description": "Maximum consecutive tool call rounds Nova may request per message in Agent mode. Set to 0 to allow unlimited rounds."
+          },
           "nova.chat.customAgents": {
             "type": "array",
             "default": [],
