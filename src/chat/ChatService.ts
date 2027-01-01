@@ -59,7 +59,32 @@ interface ActiveSessionState {
 }
 
 const SAFE_TOOL_PREFIX = 'nova_';
-const MAX_TOOL_ROUNDS = 6;
+const DEFAULT_MAX_TOOL_ROUNDS = 6;
+
+const TOOL_ROUND_LIMIT_INSTRUCTION = [
+  'You have reached the tool usage limit for this request.',
+  'Stop requesting tool calls and write your final answer now.',
+  'Briefly report what you did, what you found, what still needs to be done, and any conclusions or next steps.'
+].join(' ');
+const TOOL_LIMIT_NOTICE_ID = 'nova-tool-limit-notice';
+
+function getMaxToolRounds(): number {
+  const configured = vscode.workspace.getConfiguration('nova').get<unknown>('chat.maxToolRounds');
+  const value = typeof configured === 'number' ? configured : DEFAULT_MAX_TOOL_ROUNDS;
+  // 0 or negative rounds disable the cap entirely; otherwise clamp to at least 1.
+  return value <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor(value));
+}
+
+/**
+ * Describes how the submit loop alternates between normal (tool-enabled) rounds
+ * and the single final wrap-up round that runs without tools.
+ */
+function resolveRoundStates(maxToolRounds: number): Array<'normal' | 'final'> | 'unlimited' {
+  if (!Number.isFinite(maxToolRounds) || maxToolRounds <= 0) {
+    return 'unlimited';
+  }
+  return [...Array<0>(Math.max(0, Math.min(1_000, Math.floor(maxToolRounds)))).fill(0).map(() => 'normal' as const), 'final' as const];
+}
 
 export class ChatService {
   private readonly didChangeStateEmitter = new vscode.EventEmitter<void>();
@@ -312,11 +337,23 @@ export class ChatService {
     this.fireDidChange();
 
     try {
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-        const turn = await this.runAssistantTurn(client, model, active);
+      const maxToolRounds = getMaxToolRounds();
+      for (let round = 1; ; round += 1) {
+        const isFinalRound = round > maxToolRounds;
+        if (isFinalRound) {
+          this.appendLimitNotice(active);
+        }
+
+        const turn = await this.runAssistantTurn(client, model, active, isFinalRound);
         active.messages = [...active.messages, turn.message];
 
         if (!turn.toolCalls.length) {
+          break;
+        }
+
+        if (isFinalRound) {
+          // The assistant was told to wrap up; keep the tool calls' text but do
+          // not execute them, otherwise the conversation could never conclude.
           break;
         }
 
@@ -344,17 +381,36 @@ export class ChatService {
     }
   }
 
+  private appendLimitNotice(active: ActiveSessionState): void {
+    if (findLastMessage(active.session.transcript, (message) => message.role === 'status' && message.id === TOOL_LIMIT_NOTICE_ID)) {
+      return;
+    }
+    active.session.transcript = [
+      ...active.session.transcript,
+      {
+        id: TOOL_LIMIT_NOTICE_ID,
+        role: 'status',
+        text: 'Reached the tool call limit for this request. Asking Nova to summarize its findings...',
+        pending: false,
+        status: 'done'
+      }
+    ];
+    this.fireDidChange();
+  }
+
   private async runAssistantTurn(
     client: NonNullable<Awaited<ReturnType<SessionService['createClient']>>>,
     model: LanguageModelInfo,
-    active: ActiveSessionState
+    active: ActiveSessionState,
+    isFinalRound = false
   ): Promise<{ message: ChatMessage; toolCalls: Array<Record<string, unknown>> }> {
-    const tools = supportsToolCalling(model)
+    const selectableTools = supportsToolCalling(model)
       ? this.getSelectableTools(active.session)
       : [];
+    const tools = isFinalRound ? [] : selectableTools;
     const request: ChatCompletionRequest & Record<string, unknown> = {
       model: model.id,
-      messages: this.buildRequestMessages(active.messages, active.session),
+      messages: this.buildRequestMessages(active.messages, active.session, isFinalRound),
       max_tokens: model.maxOutputTokens,
       ...(tools.length ? {
         tools: tools.map((tool) => ({
@@ -499,7 +555,7 @@ export class ChatService {
     return toolMessages;
   }
 
-  private buildRequestMessages(messages: ChatMessage[], session: StoredChatSession): ChatMessage[] {
+  private buildRequestMessages(messages: ChatMessage[], session: StoredChatSession, isFinalRound = false): ChatMessage[] {
     const agent = getCustomAgents().find((item) => item.id === session.customAgentId);
     const systemParts: string[] = [];
     if (session.mode === 'ask') {
@@ -512,10 +568,13 @@ export class ChatService {
     if (agent?.systemPrompt) {
       systemParts.push(agent.systemPrompt);
     }
+    if (isFinalRound) {
+      systemParts.push(TOOL_ROUND_LIMIT_INSTRUCTION);
+    }
 
     return systemParts.length
       ? [{ role: 'system', content: systemParts.join('\n\n') }, ...messages]
-      : messages;
+      : [...(isFinalRound ? [{ role: 'system' as const, content: TOOL_ROUND_LIMIT_INSTRUCTION }] : []), ...messages];
   }
 
   private getSelectableTools(session: StoredChatSession): readonly vscode.LanguageModelToolInformation[] {
@@ -834,3 +893,9 @@ function countUserTurnsBefore(transcript: StoredChatMessage[], transcriptIndex: 
 function isConversationRole(role: StoredChatMessage['role']): role is 'user' | 'assistant' | 'tool' {
   return role === 'user' || role === 'assistant' || role === 'tool';
 }
+
+export const chatServiceInternals = {
+  TOOL_ROUND_LIMIT_INSTRUCTION,
+  resolveRoundStates
+} as const;
+
